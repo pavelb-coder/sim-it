@@ -32,3 +32,9 @@ for must in "$PLUGIN/version.php" "$PLUGIN/lib.php" "$PLUGIN/lang/ru/simquantum.
   unzip -Z1 "$OUT" | grep -qx "$must" || { echo "в архиве нет $must" >&2; exit 1; }
 done
 echo "  состав проверен: version.php, lib.php, язык, тренажёры на месте"
+
+# Проверка глазами установщика Moodle: одна корневая папка, version.php на втором
+# уровне, $plugin->component = 'mod_simquantum'.
+if command -v python3 >/dev/null 2>&1; then
+  python3 tools/check_zip.py "$OUT"
+fi
