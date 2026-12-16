@@ -24,3 +24,8 @@ netrc
 .gitconfig
 .git-credentials
 qa/
+
+# сборка портативного сервера
+.build/
+dist/
+*.exe

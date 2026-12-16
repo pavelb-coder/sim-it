@@ -10,6 +10,8 @@ rem  start.bat 8090       то же на другом порту
 rem  start.bat file       без сервера: открыть index.html как файл
 rem  start.bat --check    диагностика (результат в start-log.txt)
 rem
+rem  Порядок: готовый sim-it-server.exe (внутри Node.js и весь сайт)
+rem           -> node tools\serve.js -> py -3 -> python -> PowerShell.
 rem  pushd вместо cd /d: работает и с локального диска, и с сетевой шары
 rem  вида \\server\share\... (cd /d по UNC не работает вообще).
 rem  В конце всегда пауза, шаги пишутся в start-log.txt.
@@ -54,21 +56,46 @@ if not exist "%ROOT%index.html" (
   goto fail
 )
 
-rem --- 1. Python через лаунчер py (заглушка Microsoft Store не считается) ---
+rem --- 1. Готовый sim-it-server.exe: Node.js и сайт уже внутри ----------
+if exist "%ORIG%sim-it-server.exe" goto use_exe
+
+:detect_node
+where node >nul 2>nul
+if not %errorlevel%==0 goto detect_py
+node -e "process.exit(0)" >nul 2>&1
+if not !errorlevel!==0 goto detect_py
+goto use_node
+
+:detect_py
 where py >nul 2>nul
-if %errorlevel%==0 (
-  py -3 -c "import sys" >nul 2>&1
-  if !errorlevel!==0 goto use_py
-)
+if not %errorlevel%==0 goto detect_python
+py -3 -c "import sys" >nul 2>&1
+if !errorlevel!==0 goto use_py
 
-rem --- 2. Python в PATH ----------------------------------------------------
+:detect_python
 where python >nul 2>nul
-if %errorlevel%==0 (
-  python -c "import sys" >nul 2>&1
-  if !errorlevel!==0 goto use_python
-)
-
+if not %errorlevel%==0 goto use_powershell
+python -c "import sys" >nul 2>&1
+if !errorlevel!==0 goto use_python
 goto use_powershell
+
+:use_exe
+call :log "сервер: sim-it-server.exe (встроенный Node.js)"
+"%ORIG%sim-it-server.exe" %PORT%
+set "RC=!errorlevel!"
+call :log "sim-it-server.exe завершился с кодом !RC!"
+if "!RC!"=="0" goto end
+echo.
+echo Встроенный сервер не запустился (код !RC!), пробую Node.js / Python / PowerShell.
+goto detect_node
+
+:use_node
+call :log "сервер: node tools\serve.js"
+node "%ROOT%tools\serve.js" %PORT%
+set "RC=!errorlevel!"
+call :log "serve.js завершился с кодом !RC!"
+if not "!RC!"=="0" goto hint
+goto end
 
 :use_py
 call :log "сервер: py -3 tools\serve.py"
@@ -87,7 +114,7 @@ if not "!RC!"=="0" goto hint
 goto end
 
 :use_powershell
-echo Python не найден — поднимаю сервер на PowerShell (без прав администратора).
+echo Ни .exe, ни Node.js, ни Python не найдены — поднимаю сервер на PowerShell.
 call :log "сервер: powershell tools\serve.ps1 -Port %PORT%"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\serve.ps1" -Port %PORT%
 set "RC=!errorlevel!"
@@ -109,14 +136,27 @@ goto openfile
 
 :hint
 echo.
-echo [ВНИМАНИЕ] Сервер завершился. Если окно открыто двойным щелчком,
-echo            выполните start.bat --check или просто откройте open.bat.
+echo [ВНИМАНИЕ] Сервер завершился с кодом !RC!.
+echo            Не хватает прав на порт? Запустите: start.bat 8090
+echo            Диагностика: start.bat --check. Совсем без сервера: open.bat
 goto end
 
 :check
 echo Диагностика окружения…
 echo.
 echo Диагностика >> "%LOG%"
+if exist "%ORIG%sim-it-server.exe" (
+  "%ORIG%sim-it-server.exe" --check --port %PORT%
+  goto checkdone
+)
+where node >nul 2>nul
+if %errorlevel%==0 (
+  node -e "process.exit(0)" >nul 2>&1
+  if !errorlevel!==0 (
+    node "%ROOT%tools\serve.js" --check --port %PORT%
+    goto checkdone
+  )
+)
 if exist "%ROOT%tools\serve.py" (
   where py >nul 2>nul
   if !errorlevel!==0 (
